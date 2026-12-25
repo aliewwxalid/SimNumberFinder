@@ -57,7 +57,9 @@ class MainActivity : ComponentActivity() {
     private var legacyListener: PhoneStateListener? = null
     private val callState = mutableIntStateOf(TelephonyManager.CALL_STATE_IDLE)
     private val smsStatus = mutableStateOf("Ожидание отправки")
-    private val smsHelpVisible = mutableStateOf(false)
+    private val showSmsPromptDialog = mutableStateOf(false)
+    private val showSmsGuideDialog = mutableStateOf(false)
+    private val selectedGuideStep = mutableIntStateOf(0)
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             smsStatus.value = getSharedPreferences(SmsStatusReceiver.PREFS, MODE_PRIVATE)
@@ -71,9 +73,9 @@ class MainActivity : ComponentActivity() {
         setContent { SimVoiceLabScreen(
             callState = callState.intValue,
             smsStatus = smsStatus.value,
-            smsHelpVisible = smsHelpVisible.value,
-            onCloseSmsHelp = { smsHelpVisible.value = false },
-            onShowSmsHelp = { smsHelpVisible.value = true },
+            showSmsPromptDialog = showSmsPromptDialog,
+            showSmsGuideDialog = showSmsGuideDialog,
+            selectedGuideStep = selectedGuideStep,
             onSendSms = ::sendSms,
             onPlay = ::playAudio,
             onPause = { mediaPlayer?.pause() },
@@ -87,7 +89,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
-            smsHelpVisible.value = false
+            showSmsPromptDialog.value = false
+            showSmsGuideDialog.value = false
             smsStatus.value = "Разрешение SMS выдано"
         }
     }
@@ -177,7 +180,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SimVoiceLabScreen(
     callState: Int, smsStatus: String,
-    smsHelpVisible: Boolean, onCloseSmsHelp: () -> Unit, onShowSmsHelp: () -> Unit,
+    showSmsPromptDialog: MutableState<Boolean>,
+    showSmsGuideDialog: MutableState<Boolean>,
+    selectedGuideStep: MutableIntState,
     onSendSms: (String, String) -> Unit, onPlay: (Uri, Boolean) -> Unit,
     onPause: () -> Unit, onStop: () -> Unit, onCall: (String) -> Unit,
     onDial: (String) -> Unit, onRefreshSim: () -> Unit
@@ -194,8 +199,7 @@ private fun SimVoiceLabScreen(
     var autoPlay by remember { mutableStateOf(false) }
     var voiceMode by remember { mutableStateOf(false) }
     var permissionMessage by remember { mutableStateOf("") }
-    var showSmsPrompt by remember { mutableStateOf(false) }
-    var selectedSmsStep by remember { mutableIntStateOf(1) }
+
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         permissionMessage = if (result.values.all { it }) "Разрешения получены" else "Часть разрешений не выдана. Можно использовать системные приложения."
         if (Manifest.permission.CALL_PHONE in result && result[Manifest.permission.CALL_PHONE] == true && number.isNotBlank()) {
@@ -221,19 +225,25 @@ private fun SimVoiceLabScreen(
         }
     }
 
-    if (showSmsPrompt) {
-        AlertDialog(onDismissRequest = { showSmsPrompt = false },
+    if (showSmsPromptDialog.value) {
+        AlertDialog(onDismissRequest = { showSmsPromptDialog.value = false },
             shape = RoundedCornerShape(24.dp),
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
             title = { Text("Для отправки SMS требуется разрешение") },
             text = { Text("Если Android заблокировал выдачу разрешения, откройте инструкцию и включите доступ вручную.") },
-            confirmButton = { TextButton(onClick = { showSmsPrompt = false; selectedSmsStep = 1; onShowSmsHelp() }) { Text("Разрешить") } },
-            dismissButton = { TextButton(onClick = { showSmsPrompt = false }) { Text("Отмена") } })
+            confirmButton = { TextButton(onClick = {
+                showSmsPromptDialog.value = false
+                selectedGuideStep.intValue = 0
+                showSmsGuideDialog.value = true
+            }) { Text("Разрешить") } },
+            dismissButton = { TextButton(onClick = { showSmsPromptDialog.value = false }) { Text("Отмена") } })
     }
-    if (smsHelpVisible) {
-        SmsPermissionGuide(selectedStep = selectedSmsStep, onSelectStep = { selectedSmsStep = it }, onClose = onCloseSmsHelp, onOpenSettings = {
-            context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-        })
+    if (showSmsGuideDialog.value) {
+        SmsPermissionGuide(selectedStep = selectedGuideStep.intValue, onSelectStep = { selectedGuideStep.intValue = it },
+            onClose = { showSmsGuideDialog.value = false }, onOpenSettings = {
+                context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)))
+            })
     }
     Scaffold(topBar = {
         TopAppBar(title = {
@@ -274,7 +284,7 @@ private fun SimVoiceLabScreen(
                     OutlinedTextField(value = message, onValueChange = { message = it }, label = { Text("Текст SMS") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                     Button(onClick = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) onSendSms(number.trim(), message)
-                        else showSmsPrompt = true
+                        else showSmsPromptDialog.value = true
                     }, enabled = number.isNotBlank() && message.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Отправить SMS") }
                     OutlinedButton(onClick = {
                         context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(number)}")).putExtra("sms_body", message))
@@ -336,24 +346,26 @@ private fun SmsPermissionGuide(selectedStep: Int, onSelectStep: (Int) -> Unit, o
         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         title = { Text("Доступ к смс запрещен принудительно системой андроид, как убрать это?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
-                    (1..2).forEach { step ->
-                        Box(Modifier.size(if (selectedStep == step) 18.dp else 13.dp).clip(CircleShape)
-                            .background(Color(0xFF168BFF).copy(alpha = if (selectedStep == step) 1f else 0.38f))
-                            .clickable { onSelectStep(step) })
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    (0..1).forEach { index ->
+                        Box(Modifier.size(if (selectedStep == index) 18.dp else 13.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF168BFF).copy(alpha = if (selectedStep == index) 1f else 0.38f))
+                            .clickable { onSelectStep(index) })
                     }
                 }
-                Image(painter = painterResource(if (selectedStep == 1) R.drawable.sms_step_1 else R.drawable.sms_step_2),
-                    contentDescription = "Иллюстрация шага $selectedStep", contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 330.dp))
-                Text(if (selectedStep == 1)
-                    "Шаг 1. Откройте «Расширенные настройки» приложения и включите «Разрешить запрещенные настройки»."
+                Image(painter = painterResource(if (selectedStep == 0) R.drawable.sms_step_1 else R.drawable.sms_step_2),
+                    contentDescription = "Иллюстрация шага", contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().height(260.dp))
+                Text(if (selectedStep == 0)
+                    "Шаг 1. Откройте «Расширенные настройки» и включите «Разрешить запрещенные настройки»."
                     else "Шаг 2. Откройте «Разрешение \"SMS\"» для SIM Voice Lab и выберите «Разрешить».")
             }
         },
         confirmButton = { TextButton(onClick = onOpenSettings) { Text("Открыть настройки приложения") } },
-        dismissButton = { TextButton(onClick = onClose) { Text("Закрыть") } })
+        dismissButton = { TextButton(onClick = onClose) { Text("Закрыть") } }
+    )
 }
 private fun loadSimNumbers(context: Context, callback: (List<Pair<Int, String>>, String) -> Unit) {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED ||
