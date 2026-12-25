@@ -348,7 +348,7 @@ private fun SmsPermissionGuide(selectedStep: Int, onSelectStep: (Int) -> Unit, o
                     contentDescription = "Иллюстрация шага $selectedStep", contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 330.dp))
                 Text(if (selectedStep == 1)
-                    "Шаг 1. Откройте «Расширенные настройки» приложения и включите «Разрешить запрещенные настройки».",
+                    "Шаг 1. Откройте «Расширенные настройки» приложения и включите «Разрешить запрещенные настройки»."
                     else "Шаг 2. Откройте «Разрешение \"SMS\"» для SIM Voice Lab и выберите «Разрешить».")
             }
         },
