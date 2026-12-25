@@ -1,373 +1,311 @@
 package com.example.simnumberfinder
 
 import android.Manifest
-import android.app.Activity
-import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.telephony.PhoneStateListener
+import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import android.widget.VideoView
-import android.speech.tts.TextToSpeech
-import android.widget.Toast
-import java.util.Locale
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
+import java.util.concurrent.Executor
 
-class MainActivity : Activity(), TextToSpeech.OnInitListener {
-    private lateinit var resultBox: LinearLayout
-    private lateinit var phoneInput: EditText
-    private lateinit var messageInput: EditText
-    private lateinit var tts: TextToSpeech
-    private var ttsReady = false
-    private var player: MediaPlayer? = null
-    private val requestCode = 410
-    private val mediaRequestCode = 411
-    private val bg = Color.rgb(10, 15, 29)
-    private val panel = Color.rgb(22, 30, 49)
-    private val accent = Color.rgb(126, 158, 204)
-    private val buttonSurface = Color.rgb(37, 47, 65)
-    private val primaryText = Color.rgb(240, 245, 255)
-    private val mutedText = Color.rgb(155, 169, 195)
+class MainActivity : ComponentActivity() {
+    private var mediaPlayer: MediaPlayer? = null
+    private var stateCallback: TelephonyCallback? = null
+    private var legacyListener: PhoneStateListener? = null
+    private val callState = mutableIntStateOf(TelephonyManager.CALL_STATE_IDLE)
+    private val smsStatus = mutableStateOf("Ожидание отправки")
+    private val statusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            smsStatus.value = getSharedPreferences(SmsStatusReceiver.PREFS, MODE_PRIVATE)
+                .getString(SmsStatusReceiver.KEY_STATUS, "Ожидание отправки") ?: "Ожидание отправки"
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        tts = TextToSpeech(this, this)
-        buildScreen()
-        if (hasPhonePermissions()) showNumbers() else requestPhonePermissions()
+        ContextCompat.registerReceiver(this, statusReceiver, IntentFilter(SmsStatusReceiver.ACTION_STATUS_UPDATE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        setContent { SimVoiceLabScreen(
+            callState = callState.intValue,
+            smsStatus = smsStatus.value,
+            onSendSms = ::sendSms,
+            onPlay = ::playAudio,
+            onPause = { mediaPlayer?.pause() },
+            onStop = ::stopAudio,
+            onCall = ::placeCall,
+            onDial = ::openDialer,
+            onRefreshSim = {}
+        ) }
     }
 
-    override fun onInit(status: Int) {
-        ttsReady = status == TextToSpeech.SUCCESS
-        if (ttsReady) tts.language = Locale.getDefault()
-    }
-
-    private fun hasPhonePermissions() =
-        checkSelfPermission(Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED &&
-        checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-
-    private fun requestPhonePermissions() {
-        requestPermissions(arrayOf(
-            Manifest.permission.READ_PHONE_NUMBERS,
-            Manifest.permission.READ_PHONE_STATE
-        ), requestCode)
-    }
-
-    private fun buildScreen() {
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(18, 22, 18, 24)
-            setBackgroundColor(bg)
-        }
-        val scroll = ScrollView(this).apply { addView(page) }
-
-        val brandRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val avatar = TextView(this).apply {
-            text = "♫"
-            textSize = 23f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            background = rounded(accent, 16)
-        }
-        brandRow.addView(avatar, LinearLayout.LayoutParams(48, 48))
-        val header = TextView(this).apply {
-            text = "SIM VOICE LAB"
-            textSize = 12f
-            letterSpacing = 0.18f
-            setTextColor(accent)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(12, 0, 0, 0)
-        }
-        brandRow.addView(header, LinearLayout.LayoutParams(0, 48, 1f))
-        page.addView(brandRow, matchWrap())
-
-        val title = TextView(this).apply {
-            text = "Звук. Голос.\nЭксперименты."
-            textSize = 28f
-            setTextColor(primaryText)
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setPadding(0, 10, 0, 6)
-        }
-        page.addView(title, matchWrap())
-        page.addView(label("SIM-карты и быстрые действия — всё в одном месте."), matchWrap())
-
-        val simCard = card()
-        simCard.addView(sectionTitle("ИНФОРМАЦИЯ О SIM"))
-        resultBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        simCard.addView(resultBox, matchWrap())
-        simCard.addView(actionButton("Обновить данные SIM", buttonSurface) {
-            if (hasPhonePermissions()) showNumbers() else requestPhonePermissions()
-        }, matchWrap())
-        page.addView(simCard, matchWrap())
-
-        val actions = card()
-        actions.addView(sectionTitle("СООБЩЕНИЕ И ЗВОНОК"))
-        phoneInput = editField("Номер телефона")
-        actions.addView(phoneInput, matchWrap())
-        messageInput = editField("Текст сообщения или фраза для озвучивания", multiline = true)
-        actions.addView(messageInput, matchWrap())
-        actions.addView(actionButton("Открыть SMS", buttonSurface) { composeSms() }, matchWrap())
-        actions.addView(actionButton("Открыть набор номера", buttonSurface) { openDialer() }, matchWrap())
-        actions.addView(actionButton("Прослушать текст", buttonSurface) { speakText() }, matchWrap())
-        page.addView(actions, matchWrap())
-
-        val media = card()
-        media.addView(sectionTitle("МЕДИАФАЙЛЫ"))
-        media.addView(label("Выбери аудио- или видеофайл на устройстве. Воспроизведение запускается только по твоему нажатию."), matchWrap())
-        media.addView(actionButton("Выбрать MP3 / MP4", buttonSurface) { chooseMedia() }, matchWrap())
-        page.addView(media, matchWrap())
-
-        val footer = TextView(this).apply {
-            text = "Открытый исходный код  ↗\n github.com/aliewwxalid/SimNumberFinder"
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setTextColor(accent)
-            setPadding(8, 24, 8, 12)
-            setOnClickListener {
-                openUrl("https://github.com/aliewwxalid/SimNumberFinder")
-            }
-        }
-        page.addView(footer, matchWrap())
-        setContentView(scroll)
-    }
-
-    private fun showNumbers() {
-        resultBox.removeAllViews()
-        if (!hasPhonePermissions()) {
-            resultBox.addView(label("Нет разрешения на чтение информации о SIM."), matchWrap())
-            return
-        }
-        try {
-            val manager = getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
-            val subscriptions = manager.activeSubscriptionInfoList.orEmpty()
-            if (subscriptions.isEmpty()) {
-                resultBox.addView(label("Активная SIM-карта не найдена."), matchWrap())
-                return
-            }
-            var firstDetectedNumber: String? = null
-            subscriptions.forEachIndexed { index, info ->
-                val number = try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        manager.getPhoneNumber(info.subscriptionId)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        info.number
-                    }
-                } catch (_: Exception) { "" }.orEmpty().trim()
-                val name = info.displayName?.toString()?.takeIf { it.isNotBlank() } ?: "SIM ${index + 1}"
-                if (number.isNotBlank() && firstDetectedNumber == null) firstDetectedNumber = number
-                val shown = if (number.isBlank()) "Номер недоступен" else number
-                val line = TextView(this).apply {
-                    text = "$name\n$shown"
-                    textSize = 16f
-                    setTextColor(primaryText)
-                    setPadding(0, 12, 0, 12)
+    override fun onStart() {
+        super.onStart()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+            val tm = getSystemService(TELEPHONY_SERVICE) as TelephonyManager
+            if (Build.VERSION.SDK_INT >= 31) {
+                val cb = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+                    override fun onCallStateChanged(state: Int) { callState.intValue = state }
                 }
-                resultBox.addView(line, matchWrap())
-                if (number.isNotBlank()) {
-                    resultBox.addView(actionButton("Копировать номер", panel) {
-                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("SIM phone number", number))
-                        toast("Номер скопирован")
-                    }, matchWrap())
+                stateCallback = cb
+                tm.registerTelephonyCallback(mainExecutor, cb)
+            } else {
+                @Suppress("DEPRECATION")
+                val listener = object : PhoneStateListener() {
+                    @Deprecated("Deprecated in API 31")
+                    override fun onCallStateChanged(state: Int, phoneNumber: String?) { callState.intValue = state }
                 }
-            }
-            if (phoneInput.text.isNullOrBlank() && !firstDetectedNumber.isNullOrBlank()) {
-                phoneInput.setText(firstDetectedNumber)
-            }
-        } catch (_: Exception) {
-            resultBox.addView(label("Не удалось прочитать данные SIM. Проверь разрешения."), matchWrap())
-        }
-    }
-
-    private fun composeSms() {
-        val number = phoneInput.text.toString().trim()
-        val message = messageInput.text.toString()
-        if (number.isBlank()) { toast("Сначала введи номер"); return }
-        val intent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).apply {
-            putExtra("sms_body", message)
-        }
-        launchSafely(intent, "Не найдено приложение для SMS")
-    }
-
-    private fun openDialer() {
-        val number = phoneInput.text.toString().trim()
-        if (number.isBlank()) { toast("Сначала введи номер"); return }
-        launchSafely(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)), "Не удалось открыть набор номера")
-    }
-
-    private fun speakText() {
-        val text = messageInput.text.toString().trim()
-        if (text.isBlank()) { toast("Введи текст для озвучивания"); return }
-        if (!ttsReady) { toast("Синтез речи пока недоступен"); return }
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "preview-utterance")
-    }
-
-    private fun chooseMedia() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/mp4"))
-        }
-        startActivityForResult(intent, mediaRequestCode)
-    }
-
-    @Deprecated("Handled for compatibility with the current minimal project")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != mediaRequestCode || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        val type = contentResolver.getType(uri).orEmpty()
-        if (type.startsWith("video/")) playVideo(uri) else playAudio(uri)
-    }
-
-    private fun playAudio(uri: Uri) {
-        try {
-            player?.release()
-            player = MediaPlayer().apply {
-                setDataSource(this@MainActivity, uri)
-                setOnCompletionListener { it.release(); if (player === it) player = null }
-                setOnErrorListener { mp, _, _ -> mp.release(); player = null; toast("Не удалось воспроизвести файл"); true }
-                prepare()
-                start()
-            }
-            toast("Воспроизведение аудио запущено")
-        } catch (_: Exception) {
-            toast("Не удалось открыть аудиофайл")
-        }
-    }
-
-    private fun playVideo(uri: Uri) {
-        val video = VideoView(this)
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Воспроизведение видео")
-            .setView(video)
-            .setPositiveButton("Закрыть") { _, _ -> video.stopPlayback() }
-            .create()
-        video.setVideoURI(uri)
-        video.setOnPreparedListener { it.isLooping = false; video.start() }
-        dialog.setOnDismissListener { video.stopPlayback() }
-        dialog.show()
-    }
-
-    private fun launchSafely(intent: Intent, error: String) {
-        try { startActivity(intent) } catch (_: Exception) { toast(error) }
-    }
-
-    private fun openUrl(url: String) {
-        launchSafely(Intent(Intent.ACTION_VIEW, Uri.parse(url)), "Не удалось открыть ссылку")
-    }
-
-    private fun card() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(16, 16, 16, 16)
-        background = rounded(panel, 18)
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.topMargin = 18
-        layoutParams = lp
-    }
-
-    private fun sectionTitle(value: String) = TextView(this).apply {
-        text = value
-        textSize = 11f
-        letterSpacing = 0.14f
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(accent)
-        setPadding(0, 0, 0, 12)
-    }
-
-    private fun label(value: String) = TextView(this).apply {
-        text = value
-        textSize = 14f
-        setTextColor(mutedText)
-        setPadding(0, 4, 0, 10)
-    }
-
-    private fun editField(hintText: String, multiline: Boolean = false) = EditText(this).apply {
-        hint = hintText
-        textSize = 15f
-        setTextColor(primaryText)
-        setHintTextColor(mutedText)
-        setPadding(14, 12, 14, 12)
-        background = rounded(Color.rgb(12, 19, 34), 14)
-        if (multiline) {
-            minLines = 3
-            gravity = Gravity.TOP
-        } else {
-            setSingleLine(true)
-        }
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.bottomMargin = 10
-        layoutParams = lp
-    }
-
-    private fun actionButton(value: String, color: Int, action: () -> Unit) = Button(this).apply {
-        text = value
-        isAllCaps = false
-        textSize = 14f
-        setTextColor(primaryText)
-        background = rounded(buttonSurface, 16)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            backgroundTintList = null
-            stateListAnimator = null
-        }
-        elevation = 0f
-        minHeight = 52
-        setPadding(16, 12, 16, 12)
-        setOnClickListener { action() }
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.topMargin = 8
-        layoutParams = lp
-    }
-
-    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = radius.toFloat()
-    }
-
-    private fun matchWrap() = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-    )
-
-    private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_SHORT).show()
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == this.requestCode) {
-            if (hasPhonePermissions()) showNumbers()
-            else {
-                resultBox.removeAllViews()
-                resultBox.addView(label("Разрешения не предоставлены. Данные SIM не будут показаны."), matchWrap())
+                legacyListener = listener
+                @Suppress("DEPRECATION")
+                tm.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
             }
         }
+    }
+
+    override fun onStop() {
+        val tm = getSystemService(TELEPHONY_SERVICE) as TelephonyManager
+        if (Build.VERSION.SDK_INT >= 31) stateCallback?.let { tm.unregisterTelephonyCallback(it) }
+        else legacyListener?.let {
+            @Suppress("DEPRECATION")
+            tm.listen(it, PhoneStateListener.LISTEN_NONE)
+        }
+        stateCallback = null
+        legacyListener = null
+        super.onStop()
     }
 
     override fun onDestroy() {
-        player?.release()
-        player = null
-        if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
+        unregisterReceiver(statusReceiver)
+        stopAudio()
         super.onDestroy()
     }
+
+    private fun sendSms(number: String, message: String) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return
+        try {
+            val sent = PendingIntent.getBroadcast(this, 1, Intent(this, SmsStatusReceiver::class.java).setAction(SmsStatusReceiver.ACTION_SENT), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val delivered = PendingIntent.getBroadcast(this, 2, Intent(this, SmsStatusReceiver::class.java).setAction(SmsStatusReceiver.ACTION_DELIVERED), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val manager = if (Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
+            manager.sendTextMessage(number, null, message, sent, delivered)
+            smsStatus.value = "SMS передано на отправку…"
+        } catch (e: Exception) { smsStatus.value = "Ошибка: ${e.localizedMessage ?: "не удалось отправить"}" }
+    }
+
+    private fun placeCall(number: String) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) return
+        try { startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(number)}"))) }
+        catch (_: Exception) { openDialer(number) }
+    }
+
+    private fun openDialer(number: String) {
+        startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(number)}")))
+    }
+
+    private fun playAudio(uri: Uri, voiceMode: Boolean) {
+        stopAudio()
+        try {
+            mediaPlayer = MediaPlayer().apply {
+                setAudioAttributes(AudioAttributes.Builder()
+                    .setUsage(if (voiceMode) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                setDataSource(this@MainActivity, uri)
+                setOnPreparedListener { it.start() }
+                setOnCompletionListener { it.seekTo(0) }
+                setOnErrorListener { _, _, _ -> true }
+                prepareAsync()
+            }
+        } catch (_: Exception) { stopAudio() }
+    }
+
+    private fun stopAudio() { mediaPlayer?.runCatching { stop(); release() }; mediaPlayer = null }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SimVoiceLabScreen(
+    callState: Int, smsStatus: String,
+    onSendSms: (String, String) -> Unit, onPlay: (Uri, Boolean) -> Unit,
+    onPause: () -> Unit, onStop: () -> Unit, onCall: (String) -> Unit,
+    onDial: (String) -> Unit, onRefreshSim: () -> Unit
+) {
+    val context = LocalContext.current
+    var number by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("Проверка связи") }
+    var simSlots by remember { mutableStateOf(listOf<Pair<Int, String>>()) }
+    var selectedSlot by remember { mutableIntStateOf(0) }
+    var simInfo by remember { mutableStateOf("Номер SIM ещё не определён") }
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var fileName by remember { mutableStateOf("Файл не выбран") }
+    var duration by remember { mutableLongStateOf(0L) }
+    var autoPlay by remember { mutableStateOf(false) }
+    var voiceMode by remember { mutableStateOf(false) }
+    var permissionMessage by remember { mutableStateOf("") }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        permissionMessage = if (result.values.all { it }) "Разрешения получены" else "Часть разрешений не выдана. Можно использовать системные приложения."
+        loadSimNumbers(context) { slots, info ->
+            simSlots = slots; simInfo = info
+            slots.getOrNull(selectedSlot)?.second?.takeIf { it.isNotBlank() }?.let { number = it }
+        }
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            selectedUri = uri
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            fileName = queryDisplayName(context, uri)
+            duration = 0L
+        }
+    }
+
+    LaunchedEffect(callState, autoPlay, selectedUri) {
+        if (autoPlay && callState == TelephonyManager.CALL_STATE_OFFHOOK && selectedUri != null) {
+            onPlay(selectedUri!!, voiceMode)
+        }
+    }
+
+    Scaffold(topBar = {
+        TopAppBar(title = {
+            Column {
+                Text("SIM Voice Lab", fontWeight = FontWeight.Bold)
+                Text("Инструменты SIM и аудиотестирования", style = MaterialTheme.typography.labelSmall)
+            }
+        })
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("SIM-КАРТА", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(simInfo)
+                    if (simSlots.size > 1) {
+                        Text("Выберите SIM")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            simSlots.forEachIndexed { index, slot ->
+                                FilterChip(selected = selectedSlot == index, onClick = {
+                                    selectedSlot = index
+                                    slot.second.takeIf { it.isNotBlank() }?.let { number = it }
+                                }, label = { Text("SIM ${slot.first + 1}") })
+                            }
+                        }
+                    }
+                    OutlinedButton(onClick = {
+                        permissions.launch(arrayOf(Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.READ_PHONE_STATE))
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Определить номер SIM") }
+                    OutlinedTextField(value = number, onValueChange = { number = it }, label = { Text("Номер телефона") }, placeholder = { Text("+49…") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Text("Если оператор не сохранил номер на SIM, введите его вручную.", style = MaterialTheme.typography.bodySmall)
+                    if (permissionMessage.isNotBlank()) Text(permissionMessage, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("СООБЩЕНИЯ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(value = message, onValueChange = { message = it }, label = { Text("Текст SMS") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                    Button(onClick = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) onSendSms(number.trim(), message)
+                        else permissions.launch(arrayOf(Manifest.permission.SEND_SMS))
+                    }, enabled = number.isNotBlank() && message.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Отправить SMS") }
+                    OutlinedButton(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(number)}")).putExtra("sms_body", message))
+                    }, enabled = number.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Открыть SMS-приложение") }
+                    Text("Статус: $smsStatus", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("ЗВОНКИ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    val stateText = when (callState) {
+                        TelephonyManager.CALL_STATE_RINGING -> "Входящий вызов"
+                        TelephonyManager.CALL_STATE_OFFHOOK -> "Вызов активен"
+                        else -> "Нет активного вызова"
+                    }
+                    Text("Состояние: $stateText")
+                    Button(onClick = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) onCall(number.trim())
+                        else permissions.launch(arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE))
+                    }, enabled = number.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Позвонить") }
+                    OutlinedButton(onClick = { onDial(number.trim()) }, enabled = number.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Открыть номеронабиратель") }
+                }
+            }
+
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("АУДИОТЕСТ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(fileName, fontWeight = FontWeight.Medium)
+                    OutlinedButton(onClick = { filePicker.launch(arrayOf("audio/mpeg", "video/mp4")) }, modifier = Modifier.fillMaxWidth()) { Text("Выбрать MP3 или MP4") }
+                    Text(if (duration > 0) "Длительность: ${duration / 1000 / 60}:${(duration / 1000 % 60).toString().padStart(2, '0')}" else "Длительность будет доступна после подготовки аудио", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = { selectedUri?.let { onPlay(it, voiceMode) } }, enabled = selectedUri != null, modifier = Modifier.weight(1f)) { Text("Play") }
+                        OutlinedButton(onClick = onPause, modifier = Modifier.weight(1f)) { Text("Pause") }
+                        OutlinedButton(onClick = onStop, modifier = Modifier.weight(1f)) { Text("Stop") }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = autoPlay, onCheckedChange = { autoPlay = it })
+                        Text("Автовоспроизведение при активном звонке")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = voiceMode, onCheckedChange = { voiceMode = it })
+                        Text("Режим аудио: голосовая связь")
+                    }
+                    Text("Важно: звук воспроизводится локально через динамик/аудиотракт устройства. Android не предоставляет обычным приложениям доступ к прямому подмешиванию аудио в исходящий канал сотового вызова. Для теста используйте громкую связь и соблюдайте местные правила записи и воспроизведения.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+            Text("SIM Voice Lab • Версия 1.0.0", style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
+    }
+}
+
+private fun loadSimNumbers(context: Context, callback: (List<Pair<Int, String>>, String) -> Unit) {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) != PackageManager.PERMISSION_GRANTED) {
+        callback(emptyList(), "Нужны разрешения на чтение состояния телефона и номера SIM.")
+        return
+    }
+    try {
+        val manager = context.getSystemService(SubscriptionManager::class.java)
+        val active = manager.activeSubscriptionInfoList.orEmpty()
+        val slots = active.map { info ->
+            val number = if (Build.VERSION.SDK_INT >= 33) manager.getPhoneNumber(info.subscriptionId).orEmpty()
+            else {
+                @Suppress("DEPRECATION")
+                (context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager)
+                    .createForSubscriptionId(info.subscriptionId).line1Number.orEmpty()
+            }
+            info.simSlotIndex to number
+        }
+        callback(slots, if (slots.isEmpty()) "Активная SIM-карта не найдена." else if (slots.all { it.second.isBlank() }) "SIM найдена, но оператор не предоставил номер. Введите его вручную." else "Найдена активная SIM-карта.")
+    } catch (e: SecurityException) { callback(emptyList(), "Нет разрешения на чтение SIM.") }
+    catch (e: Exception) { callback(emptyList(), "Не удалось прочитать SIM: ${e.localizedMessage}") }
+}
+
+private fun queryDisplayName(context: Context, uri: Uri): String {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) return cursor.getString(0) ?: "Выбранный файл"
+    }
+    return uri.lastPathSegment ?: "Выбранный файл"
 }
