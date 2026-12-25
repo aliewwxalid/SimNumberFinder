@@ -427,10 +427,10 @@ private fun SmsPermissionGuide(
                                 (slideOutHorizontally(animationSpec = slideSpring) { -it } +
                                     fadeOut(animationSpec = fadeSpring))
                         } else {
-                            (slideInHorizontally(animationSpec = transitionSpring) { -it } +
-                                fadeIn(animationSpec = transitionSpring)) togetherWith
-                                (slideOutHorizontally(animationSpec = transitionSpring) { it } +
-                                    fadeOut(animationSpec = transitionSpring))
+                            (slideInHorizontally(animationSpec = slideSpring) { -it } +
+                                fadeIn(animationSpec = fadeSpring)) togetherWith
+                                (slideOutHorizontally(animationSpec = slideSpring) { it } +
+                                    fadeOut(animationSpec = fadeSpring))
                         }
                     },
                     label = "sms_guide_step"
