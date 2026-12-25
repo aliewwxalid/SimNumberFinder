@@ -101,7 +101,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         page.addView(brandRow, matchWrap())
 
         val title = TextView(this).apply {
-            text = "Звук. Голос.\\nЭксперименты."
+            text = "Звук. Голос.\nЭксперименты."
             textSize = 30f
             setTextColor(primaryText)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
