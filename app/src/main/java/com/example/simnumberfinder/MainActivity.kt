@@ -1,5 +1,17 @@
 package com.example.simnumberfinder
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import android.Manifest
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -340,33 +352,147 @@ private fun SimVoiceLabScreen(
     }
 }
 
+@OptIn(ExperimentalAnimationApi::class)
 @Composable
-private fun SmsPermissionGuide(selectedStep: Int, onSelectStep: (Int) -> Unit, onClose: () -> Unit, onOpenSettings: () -> Unit) {
-    AlertDialog(onDismissRequest = onClose, shape = RoundedCornerShape(24.dp),
+private fun SmsPermissionGuide(
+    selectedStep: Int,
+    onSelectStep: (Int) -> Unit,
+    onClose: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val blue = Color(0xFF0A84FF)
+    val inactiveBlue = Color(0x550A84FF)
+    val transitionSpring = spring<Float>(dampingRatio = 0.82f, stiffness = 360f)
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        shape = RoundedCornerShape(24.dp),
         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-        title = { Text("Доступ к смс запрещен принудительно системой андроид, как убрать это?") },
+        title = {
+            Text("Доступ к смс запрещен принудительно системой андроид, как убрать это?")
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     (0..1).forEach { index ->
-                        Box(Modifier.size(if (selectedStep == index) 18.dp else 13.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF168BFF).copy(alpha = if (selectedStep == index) 1f else 0.38f))
-                            .clickable { onSelectStep(index) })
+                        val active = selectedStep == index
+                        val indicatorWidth by animateDpAsState(
+                            targetValue = if (active) 24.dp else 8.dp,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 380f),
+                            label = "sms_step_width_$index"
+                        )
+                        val indicatorColor by animateColorAsState(
+                            targetValue = if (active) blue else inactiveBlue,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 380f),
+                            label = "sms_step_color_$index"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(width = 36.dp, height = 36.dp)
+                                .clickable {
+                                    haptics.performHapticFeedback(
+                                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
+                                    )
+                                    onSelectStep(index)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = indicatorWidth, height = 8.dp)
+                                    .clip(CircleShape)
+                                    .background(indicatorColor)
+                            )
+                        }
                     }
                 }
-                Image(painter = painterResource(if (selectedStep == 0) R.drawable.sms_step_1 else R.drawable.sms_step_2),
-                    contentDescription = "Иллюстрация шага", contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().height(260.dp))
-                Text(if (selectedStep == 0)
-                    "Шаг 1. Откройте «Расширенные настройки» и включите «Разрешить запрещенные настройки»."
-                    else "Шаг 2. Откройте «Разрешение \"SMS\"» для SIM Voice Lab и выберите «Разрешить».")
+
+                AnimatedContent(
+                    targetState = selectedStep,
+                    transitionSpec = {
+                        if (targetState > initialState) {
+                            (slideInHorizontally(animationSpec = transitionSpring) { it } +
+                                fadeIn(animationSpec = transitionSpring)) togetherWith
+                                (slideOutHorizontally(animationSpec = transitionSpring) { -it } +
+                                    fadeOut(animationSpec = transitionSpring))
+                        } else {
+                            (slideInHorizontally(animationSpec = transitionSpring) { -it } +
+                                fadeIn(animationSpec = transitionSpring)) togetherWith
+                                (slideOutHorizontally(animationSpec = transitionSpring) { it } +
+                                    fadeOut(animationSpec = transitionSpring))
+                        }
+                    },
+                    label = "sms_guide_step"
+                ) { step ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(step) {
+                                var dragDistance = 0f
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag = { change, amount ->
+                                        dragDistance += amount
+                                        change.consume()
+                                    },
+                                    onDragEnd = {
+                                        when {
+                                            dragDistance < -48f && step == 0 -> onSelectStep(1)
+                                            dragDistance > 48f && step == 1 -> onSelectStep(0)
+                                        }
+                                    },
+                                    onDragCancel = { dragDistance = 0f }
+                                )
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(260.dp)
+                                .clip(RoundedCornerShape(16.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painter = painterResource(
+                                    if (step == 0) R.drawable.sms_step_1 else R.drawable.sms_step_2
+                                ),
+                                contentDescription = "Скриншот шага ${step + 1}",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Text(
+                            if (step == 0) {
+                                "Шаг 1. Откройте «Расширенные настройки» и включите «Разрешить запрещенные настройки»."
+                            } else {
+                                "Шаг 2. Откройте «Разрешение \\"SMS\\"» для SIM Voice Lab и выберите «Разрешить»."
+                            }
+                        )
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = onOpenSettings) { Text("Открыть настройки приложения") } },
-        dismissButton = { TextButton(onClick = onClose) { Text("Закрыть") } }
+        confirmButton = {
+            TextButton(onClick = onOpenSettings) {
+                Text("Открыть настройки приложения")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onClose) { Text("Закрыть") }
+        }
     )
 }
+
 private fun loadSimNumbers(context: Context, callback: (List<Pair<Int, String>>, String) -> Unit) {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) != PackageManager.PERMISSION_GRANTED) {
