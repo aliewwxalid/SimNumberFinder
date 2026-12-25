@@ -80,7 +80,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER_VERTICAL
         }
         val avatar = TextView(this).apply {
-            text = "S"
+            text = "♫"
             textSize = 23f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -89,7 +89,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         brandRow.addView(avatar, LinearLayout.LayoutParams(48, 48))
         val header = TextView(this).apply {
-            text = "SIM NUMBER FINDER"
+            text = "SIM VOICE LAB"
             textSize = 12f
             letterSpacing = 0.18f
             setTextColor(accent)
@@ -308,7 +308,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             minLines = 3
             gravity = Gravity.TOP
         } else {
-            singleLine = true
+            setSingleLine(true)
         }
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.bottomMargin = 10
