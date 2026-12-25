@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 APP_HOME="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+if command -v gradle >/dev/null 2>&1; then
+  exec gradle -p "$APP_HOME" "$@"
+fi
 GRADLE_VERSION="8.9"
 GRADLE_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}/sim-voice-lab/gradle-$GRADLE_VERSION"
 if [ ! -x "$GRADLE_HOME/bin/gradle" ]; then
