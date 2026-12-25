@@ -40,7 +40,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val mediaRequestCode = 411
     private val bg = Color.rgb(10, 15, 29)
     private val panel = Color.rgb(22, 30, 49)
-    private val accent = Color.rgb(86, 156, 255)
+    private val accent = Color.rgb(126, 158, 204)
+    private val buttonSurface = Color.rgb(37, 47, 65)
     private val primaryText = Color.rgb(240, 245, 255)
     private val mutedText = Color.rgb(155, 169, 195)
 
@@ -70,7 +71,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun buildScreen() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 28, 22, 28)
+            setPadding(18, 22, 18, 24)
             setBackgroundColor(bg)
         }
         val scroll = ScrollView(this).apply { addView(page) }
@@ -102,7 +103,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val title = TextView(this).apply {
             text = "Звук. Голос.\nЭксперименты."
-            textSize = 30f
+            textSize = 28f
             setTextColor(primaryText)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setPadding(0, 10, 0, 6)
@@ -114,7 +115,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         simCard.addView(sectionTitle("ИНФОРМАЦИЯ О SIM"))
         resultBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         simCard.addView(resultBox, matchWrap())
-        simCard.addView(actionButton("Обновить данные SIM", accent) {
+        simCard.addView(actionButton("Обновить данные SIM", buttonSurface) {
             if (hasPhonePermissions()) showNumbers() else requestPhonePermissions()
         }, matchWrap())
         page.addView(simCard, matchWrap())
@@ -125,15 +126,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         actions.addView(phoneInput, matchWrap())
         messageInput = editField("Текст сообщения или фраза для озвучивания", multiline = true)
         actions.addView(messageInput, matchWrap())
-        actions.addView(actionButton("Открыть SMS", accent) { composeSms() }, matchWrap())
-        actions.addView(actionButton("Открыть набор номера", Color.rgb(45, 181, 135)) { openDialer() }, matchWrap())
-        actions.addView(actionButton("Прослушать текст", Color.rgb(104, 119, 255)) { speakText() }, matchWrap())
+        actions.addView(actionButton("Открыть SMS", buttonSurface) { composeSms() }, matchWrap())
+        actions.addView(actionButton("Открыть набор номера", buttonSurface) { openDialer() }, matchWrap())
+        actions.addView(actionButton("Прослушать текст", buttonSurface) { speakText() }, matchWrap())
         page.addView(actions, matchWrap())
 
         val media = card()
         media.addView(sectionTitle("МЕДИАФАЙЛЫ"))
         media.addView(label("Выбери аудио- или видеофайл на устройстве. Воспроизведение запускается только по твоему нажатию."), matchWrap())
-        media.addView(actionButton("Выбрать MP3 / MP4", accent) { chooseMedia() }, matchWrap())
+        media.addView(actionButton("Выбрать MP3 / MP4", buttonSurface) { chooseMedia() }, matchWrap())
         page.addView(media, matchWrap())
 
         val footer = TextView(this).apply {
@@ -163,6 +164,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 resultBox.addView(label("Активная SIM-карта не найдена."), matchWrap())
                 return
             }
+            var firstDetectedNumber: String? = null
             subscriptions.forEachIndexed { index, info ->
                 val number = try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -173,6 +175,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 } catch (_: Exception) { "" }.orEmpty().trim()
                 val name = info.displayName?.toString()?.takeIf { it.isNotBlank() } ?: "SIM ${index + 1}"
+                if (number.isNotBlank() && firstDetectedNumber == null) firstDetectedNumber = number
                 val shown = if (number.isBlank()) "Номер недоступен" else number
                 val line = TextView(this).apply {
                     text = "$name\n$shown"
@@ -188,6 +191,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         toast("Номер скопирован")
                     }, matchWrap())
                 }
+            }
+            if (phoneInput.text.isNullOrBlank() && !firstDetectedNumber.isNullOrBlank()) {
+                phoneInput.setText(firstDetectedNumber)
             }
         } catch (_: Exception) {
             resultBox.addView(label("Не удалось прочитать данные SIM. Проверь разрешения."), matchWrap())
@@ -274,8 +280,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(18, 18, 18, 18)
-        background = rounded(panel, 22)
+        setPadding(16, 16, 16, 16)
+        background = rounded(panel, 18)
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.topMargin = 18
         layoutParams = lp
@@ -319,12 +325,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         text = value
         isAllCaps = false
         textSize = 14f
-        setTextColor(Color.WHITE)
-        background = rounded(color, 14)
-        setPadding(10, 8, 10, 8)
+        setTextColor(primaryText)
+        background = rounded(buttonSurface, 16)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            backgroundTintList = null
+            stateListAnimator = null
+        }
+        elevation = 0f
+        minHeight = 52
+        setPadding(16, 12, 16, 12)
         setOnClickListener { action() }
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.topMargin = 7
+        lp.topMargin = 8
         layoutParams = lp
     }
 
