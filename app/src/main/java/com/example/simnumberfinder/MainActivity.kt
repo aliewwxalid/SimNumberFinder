@@ -168,6 +168,9 @@ private fun SimVoiceLabScreen(
     var permissionMessage by remember { mutableStateOf("") }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         permissionMessage = if (result.values.all { it }) "Разрешения получены" else "Часть разрешений не выдана. Можно использовать системные приложения."
+        if (Manifest.permission.CALL_PHONE in result && result[Manifest.permission.CALL_PHONE] == true && number.isNotBlank()) {
+            onCall(number.trim())
+        }
         loadSimNumbers(context) { slots, info ->
             simSlots = slots; simInfo = info
             slots.getOrNull(selectedSlot)?.second?.takeIf { it.isNotBlank() }?.let { number = it }
@@ -182,7 +185,7 @@ private fun SimVoiceLabScreen(
         }
     }
 
-    LaunchedEffect(callState, autoPlay, selectedUri) {
+    LaunchedEffect(callState, autoPlay, selectedUri, voiceMode) {
         if (autoPlay && callState == TelephonyManager.CALL_STATE_OFFHOOK && selectedUri != null) {
             onPlay(selectedUri!!, voiceMode)
         }
@@ -246,8 +249,11 @@ private fun SimVoiceLabScreen(
                     }
                     Text("Состояние: $stateText")
                     Button(onClick = {
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) onCall(number.trim())
-                        else permissions.launch(arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE))
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+                            onCall(number.trim())
+                        } else {
+                            permissions.launch(arrayOf(Manifest.permission.CALL_PHONE))
+                        }
                     }, enabled = number.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Позвонить") }
                     OutlinedButton(onClick = { onDial(number.trim()) }, enabled = number.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Открыть номеронабиратель") }
                 }
@@ -272,7 +278,7 @@ private fun SimVoiceLabScreen(
                         Checkbox(checked = voiceMode, onCheckedChange = { voiceMode = it })
                         Text("Режим аудио: голосовая связь")
                     }
-                    Text("Важно: звук воспроизводится локально через динамик/аудиотракт устройства. Android не предоставляет обычным приложениям доступ к прямому подмешиванию аудио в исходящий канал сотового вызова. Для теста используйте громкую связь и соблюдайте местные правила записи и воспроизведения.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text("Ограничение Android: аудио воспроизводится локально на устройстве и не подмешивается в исходящий канал сотового вызова.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
             Text("SIM Voice Lab • Версия 1.0.0", style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.CenterHorizontally))
