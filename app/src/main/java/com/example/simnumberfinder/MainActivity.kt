@@ -1,6 +1,7 @@
 package com.example.simnumberfinder
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -8,9 +9,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import android.Manifest
 import android.app.PendingIntent
@@ -363,7 +364,8 @@ private fun SmsPermissionGuide(
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val blue = Color(0xFF0A84FF)
     val inactiveBlue = Color(0x550A84FF)
-    val transitionSpring = spring<Float>(dampingRatio = 0.82f, stiffness = 360f)
+    val slideSpring = spring<IntOffset>(dampingRatio = 0.82f, stiffness = 360f)
+    val fadeSpring = spring<Float>(dampingRatio = 0.82f, stiffness = 360f)
 
     AlertDialog(
         onDismissRequest = onClose,
@@ -420,10 +422,10 @@ private fun SmsPermissionGuide(
                     targetState = selectedStep,
                     transitionSpec = {
                         if (targetState > initialState) {
-                            (slideInHorizontally(animationSpec = transitionSpring) { it } +
-                                fadeIn(animationSpec = transitionSpring)) togetherWith
-                                (slideOutHorizontally(animationSpec = transitionSpring) { -it } +
-                                    fadeOut(animationSpec = transitionSpring))
+                            (slideInHorizontally(animationSpec = slideSpring) { it } +
+                                fadeIn(animationSpec = fadeSpring)) togetherWith
+                                (slideOutHorizontally(animationSpec = slideSpring) { -it } +
+                                    fadeOut(animationSpec = fadeSpring))
                         } else {
                             (slideInHorizontally(animationSpec = transitionSpring) { -it } +
                                 fadeIn(animationSpec = transitionSpring)) togetherWith
