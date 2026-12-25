@@ -25,6 +25,11 @@ jobs:
           packages: platform-tools
       - name: Install Android 35 platform and build tools
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Verify original SMS guide images
+        run: |
+          set -euo pipefail
+          file app/src/main/res/drawable-nodpi/sms_step_1.png app/src/main/res/drawable-nodpi/sms_step_2.png
+          sha256sum app/src/main/res/drawable-nodpi/sms_step_1.png app/src/main/res/drawable-nodpi/sms_step_2.png
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
