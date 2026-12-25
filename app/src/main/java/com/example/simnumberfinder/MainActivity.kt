@@ -75,14 +75,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val scroll = ScrollView(this).apply { addView(page) }
 
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val avatar = TextView(this).apply {
+            text = "S"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            background = rounded(accent, 16)
+        }
+        brandRow.addView(avatar, LinearLayout.LayoutParams(48, 48))
         val header = TextView(this).apply {
             text = "SIM NUMBER FINDER"
             textSize = 12f
             letterSpacing = 0.18f
             setTextColor(accent)
             typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(12, 0, 0, 0)
         }
-        page.addView(header, matchWrap())
+        brandRow.addView(header, LinearLayout.LayoutParams(0, 48, 1f))
+        page.addView(brandRow, matchWrap())
 
         val title = TextView(this).apply {
             text = "Твой номер.\nТвои инструменты."
