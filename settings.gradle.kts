@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "SimNumberFinder"
+rootProject.name = "SIM Voice Lab"
 include(":app")
